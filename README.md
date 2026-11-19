@@ -1,5 +1,7 @@
 # 💾 Rclone Mount Manager
 
+☕ **Enjoying my work?** &nbsp; <a href="https://ko-fi.com/gulp79"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="32" style="vertical-align: middle;" /></a>
+
 A modern, high-contrast dark-themed desktop application for managing rclone mounts with an intuitive GUI.
 
 ![Version](https://img.shields.io/badge/version-1.1.0-blue)
