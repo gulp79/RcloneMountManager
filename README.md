@@ -34,7 +34,7 @@ A modern, high-contrast dark-themed desktop application for managing rclone moun
 - ⌨️ **Keyboard Navigation**: Seamlessly navigate through remotes using **Up** / **Down** arrow keys.
 - 🟢 **Live Status Indicators**: Real-time emerald green dots for running mounts, slate gray for stopped remotes, and active/inactive count badges.
 - 📋 **Terminal-Style Live Log Stream**: Consolas log viewer featuring syntax highlighting (`[INFO]`, `[NOTICE]`, `[DEBUG]`, `[ERROR]`), auto-scroll toggle, copy to clipboard, and clear controls.
-- 🖥️ **System Tray Integration**: Minimize to tray with context menu for unobtrusive background operation.
+- 🖥️ **System Tray Integration**: Minimizing the window hides it from the taskbar and keeps it accessible in the Windows System Tray by default (configurable in **Settings** to minimize to the taskbar instead). Click or double-click the tray icon to restore, or right-click for **Open / Restore**, **Settings...**, and **Exit**.
 
 ---
 
@@ -49,7 +49,7 @@ A modern, high-contrast dark-themed desktop application for managing rclone moun
 
 ### Python Dependencies
 ```
-PySide6>=6.5.0
+PySide6>=6.12.0
 ```
 
 ---

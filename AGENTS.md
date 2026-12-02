@@ -21,7 +21,7 @@ RcloneMountManager/
 ├── icon.ico
 ├── rclone.conf             # (Optional) Portable rclone config
 ├── configs/
-│   ├── settings.json       # App configuration (custom rclone/rclone.conf paths)
+│   ├── settings.json       # App configuration (custom rclone/rclone.conf paths, minimize_to_tray)
 │   └── <id>.override.json  # Runtime UI overrides saved on mount
 ├── cache/<id>/             # VFS cache per remote
 └── logs/
@@ -55,6 +55,7 @@ RcloneMountManager/
 - **Sidebar items**: `QListWidgetItem.setSizeHint(QSize(250, 32))`, inner margins `(8, 4, 8, 4)`, spacing `8`, `Qt.AlignVCenter`.
 - **Selection sync**: `on_remote_clicked` must call `list_widget.setCurrentItem(item)` after loading the remote in the details panel.
 - **Mount Settings** section (`settings_card`) is collapsible; default state is collapsed (`group_settings.isHidden() == True`). Toggle via `toggle_settings()`.
+- **System Tray & Minimize**: Minimizing `MainWindow` hides it from the taskbar to the System Tray by default (`minimize_to_tray: True` in `configs/settings.json`, toggleable in `SettingsDialog`). Single/double-clicking the tray icon calls `restore_from_tray()`; right-clicking provides `Open / Restore`, `Settings...`, and `Exit` (`quit_application()`, which hides the tray icon and exits cleanly).
 - **Scrollbar stylesheet**: always declare `QScrollBar::add-page` and `QScrollBar::sub-page` with `background: none` to prevent rendering artifacts.
 
 ---

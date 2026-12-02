@@ -402,5 +402,73 @@ class TestRcloneMountManager(unittest.TestCase):
         self.assertIn(32, sizes)
         self.assertIn(256, sizes)
 
+    def test_minimize_to_tray_setting_and_behavior(self):
+        """Verify minimize_to_tray default, SettingsDialog toggle, tray menu, and minimize/restore behavior."""
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt, QEvent
+        from PySide6.QtWidgets import QSystemTrayIcon
+        from RcloneMountManager import (
+            MainWindow, SettingsDialog, load_app_settings, save_app_settings
+        )
+
+        orig_settings = load_app_settings()
+        try:
+            # Default should be True
+            save_app_settings({"rclone_path": "", "rclone_conf_path": "", "minimize_to_tray": True})
+            self.assertTrue(load_app_settings().get("minimize_to_tray"))
+
+            # Verify SettingsDialog checkbox state, toggle, save, and reset
+            dialog = SettingsDialog()
+            self.assertTrue(hasattr(dialog, "chk_minimize_to_tray"))
+            self.assertTrue(dialog.chk_minimize_to_tray.isChecked())
+
+            dialog.chk_minimize_to_tray.setChecked(False)
+            dialog._save_and_close()
+            self.assertFalse(load_app_settings().get("minimize_to_tray"))
+            dialog.close()
+
+            dialog2 = SettingsDialog()
+            self.assertFalse(dialog2.chk_minimize_to_tray.isChecked())
+            dialog2.btn_reset.click()
+            self.assertTrue(dialog2.chk_minimize_to_tray.isChecked())
+            dialog2._save_and_close()
+            dialog2.close()
+            self.assertTrue(load_app_settings().get("minimize_to_tray"))
+
+            # Verify tray setup, context menu, and minimize/restore with tray mocked available
+            with patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True):
+                window = MainWindow()
+                self.assertIsNotNone(window.tray)
+                self.assertFalse(window.tray.icon().isNull())
+
+                actions = [a.text() for a in window.tray.contextMenu().actions() if not a.isSeparator()]
+                self.assertIn("Open / Restore", actions)
+                self.assertIn("Exit", actions)
+
+                # Simulate minimizing when minimize_to_tray is True -> hides window
+                window.show()
+                window.setWindowState(Qt.WindowMinimized)
+                window.changeEvent(QEvent(QEvent.Type.WindowStateChange))
+                self.app.processEvents()
+                self.assertTrue(window.isHidden())
+
+                # Simulate single-click on tray icon -> restores window
+                window._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+                self.app.processEvents()
+                self.assertFalse(window.isHidden())
+                self.assertFalse(window.isMinimized())
+
+                # Simulate minimizing when minimize_to_tray is False -> stays visible (taskbar)
+                save_app_settings({"minimize_to_tray": False})
+                window.setWindowState(Qt.WindowMinimized)
+                window.changeEvent(QEvent(QEvent.Type.WindowStateChange))
+                self.app.processEvents()
+                self.assertFalse(window.isHidden())
+
+                window.close()
+                self.assertFalse(window.tray.isVisible())
+        finally:
+            save_app_settings(orig_settings)
+
 if __name__ == "__main__":
     unittest.main()

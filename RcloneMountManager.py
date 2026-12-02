@@ -145,6 +145,7 @@ def load_app_settings() -> dict:
     default_settings = {
         "rclone_path": "",
         "rclone_conf_path": "",
+        "minimize_to_tray": True,
     }
     target_file = APP_SETTINGS_FILE
     if not target_file.exists():
@@ -1948,6 +1949,22 @@ class SettingsDialog(QDialog):
             QLineEdit:focus {
                 border-color: #38bdf8;
             }
+            QCheckBox {
+                color: #cbd5e1;
+                font-size: 11px;
+                spacing: 8px;
+            }
+            QCheckBox::indicator {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                border: 1px solid #2d3748;
+                background-color: #121620;
+            }
+            QCheckBox::indicator:checked {
+                background-color: #10b981;
+                border-color: #10b981;
+            }
         """)
 
         layout = QVBoxLayout(self)
@@ -2103,6 +2120,30 @@ class SettingsDialog(QDialog):
         card_dir_layout.addWidget(btn_open_folder)
         layout.addWidget(card_dir)
 
+        # CARD 4: WINDOW & SYSTEM TRAY BEHAVIOR
+        card_tray = ModernCard()
+        card_tray_layout = QVBoxLayout(card_tray)
+        card_tray_layout.setSpacing(6)
+        card_tray_layout.setContentsMargins(14, 12, 14, 12)
+
+        lbl_tray_title = QLabel("🖥️ Window & System Tray")
+        lbl_tray_title.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        lbl_tray_title.setStyleSheet("color: #f1f5f9;")
+        card_tray_layout.addWidget(lbl_tray_title)
+
+        self.chk_minimize_to_tray = QCheckBox("Minimize to System Tray instead of taskbar")
+        self.chk_minimize_to_tray.setCursor(Qt.PointingHandCursor)
+        card_tray_layout.addWidget(self.chk_minimize_to_tray)
+
+        lbl_tray_hint = QLabel(
+            "When enabled, minimizing the window hides it from the taskbar and keeps it accessible via the System Tray icon."
+        )
+        lbl_tray_hint.setFont(QFont("Segoe UI", 8))
+        lbl_tray_hint.setStyleSheet("color: #64748b;")
+        lbl_tray_hint.setWordWrap(True)
+        card_tray_layout.addWidget(lbl_tray_hint)
+        layout.addWidget(card_tray)
+
         # FOOTER ACTION BUTTONS
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
@@ -2160,6 +2201,7 @@ class SettingsDialog(QDialog):
         settings = load_app_settings()
         self.edit_rclone_path.setText(settings.get("rclone_path", ""))
         self.edit_rclone_conf.setText(settings.get("rclone_conf_path", ""))
+        self.chk_minimize_to_tray.setChecked(bool(settings.get("minimize_to_tray", True)))
         self._update_status()
 
     def _update_status(self):
@@ -2229,6 +2271,7 @@ class SettingsDialog(QDialog):
     def _reset_defaults(self):
         self.edit_rclone_path.clear()
         self.edit_rclone_conf.clear()
+        self.chk_minimize_to_tray.setChecked(True)
         self._update_status()
 
     def _open_configs_folder(self):
@@ -2241,9 +2284,11 @@ class SettingsDialog(QDialog):
     def _save_and_close(self):
         rclone_path = self.edit_rclone_path.text().strip()
         rclone_conf = self.edit_rclone_conf.text().strip()
+        minimize_to_tray = self.chk_minimize_to_tray.isChecked()
         save_app_settings({
             "rclone_path": rclone_path,
             "rclone_conf_path": rclone_conf,
+            "minimize_to_tray": minimize_to_tray,
         })
         self.accept()
 
@@ -2266,6 +2311,7 @@ class MainWindow(QMainWindow):
             logger.info(f"Loaded icon from: {get_icon_path() or 'fallback'}")
         
         self.controllers = {}
+        self.tray = None
         self._setup_tray()
         
         # Central layout
@@ -2594,36 +2640,75 @@ class MainWindow(QMainWindow):
         logger.info("MainWindow initialized")
 
     def _setup_tray(self):
-        """Setup system tray icon and context menu"""
+        """Setup system tray icon and context menu."""
         if not QSystemTrayIcon.isSystemTrayAvailable():
             logger.info("System tray is not available on this platform")
             return
-        
+
         self.tray = QSystemTrayIcon(self)
-        app_icon = load_app_icon()
+        app_icon = self.app_icon if not self.app_icon.isNull() else load_app_icon()
         if not app_icon.isNull():
             self.tray.setIcon(app_icon)
         else:
             from PySide6.QtWidgets import QStyle
             self.tray.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon))
-            
-        tray_menu = QMenu()
-        show_action = QAction("Show Window", self)
-        show_action.triggered.connect(self.show)
-        tray_menu.addAction(show_action)
-        
+
+        self.tray.setToolTip(f"{APP_NAME} v{VERSION}")
+
+        tray_menu = QMenu(self)
+        restore_action = QAction("Open / Restore", self)
+        restore_action.triggered.connect(self.restore_from_tray)
+        tray_menu.addAction(restore_action)
+
         settings_action = QAction("Settings...", self)
-        settings_action.triggered.connect(self.open_settings_dialog)
+        settings_action.triggered.connect(self._open_settings_from_tray)
         tray_menu.addAction(settings_action)
 
         tray_menu.addSeparator()
-        
-        quit_action = QAction("Quit", self)
-        quit_action.triggered.connect(QApplication.quit)
-        tray_menu.addAction(quit_action)
-        
+
+        exit_action = QAction("Exit", self)
+        exit_action.triggered.connect(self.quit_application)
+        tray_menu.addAction(exit_action)
+
+        self.tray_menu = tray_menu
         self.tray.setContextMenu(tray_menu)
+        self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
+
+    def _on_tray_activated(self, reason):
+        """Restore the main window on single or double click on the tray icon."""
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self.restore_from_tray()
+
+    def _hide_to_tray(self):
+        """Hide the main window from the taskbar while keeping the tray icon visible."""
+        if self.tray is not None:
+            self.tray.show()
+        self.hide()
+
+    def restore_from_tray(self):
+        """Restore the main window from the system tray and bring it to the foreground."""
+        self.setWindowState((self.windowState() & ~Qt.WindowMinimized) | Qt.WindowActive)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._apply_native_window_icon()
+
+    def _open_settings_from_tray(self):
+        """Restore the window if hidden and open the settings dialog."""
+        if self.isHidden() or self.isMinimized():
+            self.restore_from_tray()
+        self.open_settings_dialog()
+
+    def quit_application(self):
+        """Close the application cleanly and remove the system tray icon."""
+        running_mounts = [name for name, ctl in self.controllers.items() if ctl.is_running]
+        if running_mounts and self.isHidden():
+            self.restore_from_tray()
+        self.close()
 
     def filter_remotes(self, text: str):
         """Filter list items by search query"""
@@ -2865,6 +2950,14 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         self._apply_native_window_icon()
 
+    def changeEvent(self, event):
+        """Minimize to system tray instead of taskbar when configured."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and self.isMinimized():
+            minimize_to_tray = load_app_settings().get("minimize_to_tray", True)
+            if minimize_to_tray and self.tray is not None and QSystemTrayIcon.isSystemTrayAvailable():
+                QTimer.singleShot(0, self._hide_to_tray)
+
     def closeEvent(self, event):
         """Handle application close with prompt if mounts are active"""
         running_mounts = [name for name, ctl in self.controllers.items() if ctl.is_running]
@@ -2884,8 +2977,11 @@ class MainWindow(QMainWindow):
                 for name in running_mounts:
                     self.controllers[name].stop_mount(clean_logs=True)
         
+        if self.tray is not None:
+            self.tray.hide()
         logger.info("Application closing")
         event.accept()
+        QApplication.quit()
 
 # --- THEME & ENTRY POINT ---
 
@@ -2977,6 +3073,9 @@ if __name__ == "__main__":
 
     app = QApplication(sys.argv)
     apply_modern_dark_theme(app)
+
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        app.setQuitOnLastWindowClosed(False)
     
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("RcloneManager")
